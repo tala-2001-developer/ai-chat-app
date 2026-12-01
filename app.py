@@ -1,23 +1,25 @@
-"""AI chat web app: Flask backend that streams replies from the Anthropic API."""
+"""AI chat web app: Flask backend that streams replies from the Google Gemini API."""
 import json
 import os
 
-import anthropic
 from dotenv import load_dotenv
 from flask import Flask, Response, jsonify, render_template, request, stream_with_context
+from google import genai
+from google.genai import errors, types
 
 load_dotenv()
 
 app = Flask(__name__)
-client = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY from the environment
+client = genai.Client()  # reads GEMINI_API_KEY from the environment
 
-MODEL = os.getenv("MODEL", "claude-sonnet-4-6")
+MODEL = os.getenv("MODEL", "gemini-3.5-flash-lite")
 SYSTEM_PROMPT = os.getenv(
     "SYSTEM_PROMPT",
     "You are a helpful, concise assistant. Use Markdown only when it helps.",
 )
 MAX_MESSAGES = 20        # keep the last N messages to limit token use
 MAX_CHARS = 4000         # per-message input limit
+MAX_OUTPUT_TOKENS = 4096 # Gemini's internal "thinking" also counts toward this
 
 
 def clean_messages(raw):
@@ -26,14 +28,37 @@ def clean_messages(raw):
         return None
     messages = []
     for m in raw[-MAX_MESSAGES:]:
+        if not isinstance(m, dict):
+            return None
         role, content = m.get("role"), str(m.get("content", "")).strip()
         if role not in ("user", "assistant") or not content:
             return None
         messages.append({"role": role, "content": content[:MAX_CHARS]})
-    # The API requires the conversation to start with a user turn.
+    # The conversation must start with a user turn.
     while messages and messages[0]["role"] != "user":
         messages.pop(0)
     return messages or None
+
+
+def to_gemini(messages):
+    """Convert browser messages to Gemini's format (it calls the assistant "model")."""
+    return [
+        types.Content(
+            role="model" if m["role"] == "assistant" else "user",
+            parts=[types.Part(text=m["content"])],
+        )
+        for m in messages
+    ]
+
+
+def error_message(e):
+    if e.code in (401, 403) or "API key" in str(e.message):
+        return "Invalid API key. Check GEMINI_API_KEY in your .env file."
+    if e.code == 429:
+        return "Free-tier limit reached. Wait a minute and retry."
+    if e.code == 503:
+        return "The model is busy right now. Try again shortly."
+    return f"API error: {e.message}"
 
 
 @app.get("/")
@@ -55,21 +80,23 @@ def chat():
 
     def generate():
         try:
-            with client.messages.stream(
+            last = None
+            for chunk in client.models.generate_content_stream(
                 model=MODEL,
-                max_tokens=1024,
-                system=SYSTEM_PROMPT,
-                messages=messages,
-            ) as stream:
-                for text in stream.text_stream:
-                    yield f"data: {json.dumps({'text': text})}\n\n"
+                contents=to_gemini(messages),
+                config=types.GenerateContentConfig(
+                    system_instruction=SYSTEM_PROMPT,
+                    max_output_tokens=MAX_OUTPUT_TOKENS,
+                ),
+            ):
+                last = chunk
+                if chunk.text:
+                    yield f"data: {json.dumps({'text': chunk.text})}\n\n"
+            if last and last.candidates and last.candidates[0].finish_reason == types.FinishReason.MAX_TOKENS:
+                yield f"data: {json.dumps({'truncated': True})}\n\n"
             yield "data: [DONE]\n\n"
-        except anthropic.AuthenticationError:
-            yield f"data: {json.dumps({'error': 'Invalid API key. Check your .env file.'})}\n\n"
-        except anthropic.RateLimitError:
-            yield f"data: {json.dumps({'error': 'Rate limit reached. Wait a moment and retry.'})}\n\n"
-        except anthropic.APIError as e:
-            yield f"data: {json.dumps({'error': f'API error: {e.message}'})}\n\n"
+        except errors.APIError as e:
+            yield f"data: {json.dumps({'error': error_message(e)})}\n\n"
 
     return Response(
         stream_with_context(generate()),
@@ -79,4 +106,4 @@ def chat():
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(debug=os.getenv("FLASK_DEBUG") == "1")

@@ -19,7 +19,8 @@ body { background: var(--bg); color: var(--ink); font: 16px/1.6 var(--body); }
 .top { display: flex; justify-content: space-between; align-items: center; padding: 20px 0 12px; }
 .top h1 { font: 700 1.5rem var(--head); margin: 0; letter-spacing: -0.02em; }
 .top button { background: none; border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; color: var(--muted); font: inherit; font-size: .875rem; cursor: pointer; }
-.top button:hover { color: var(--ink); border-color: var(--ink); }
+.top button:disabled { opacity: .4; cursor: not-allowed; }
+.top button:hover:not(:disabled) { color: var(--ink); border-color: var(--ink); }
 
 .log { flex: 1; overflow-y: auto; padding: 8px 0 24px; display: flex; flex-direction: column; gap: 20px; }
 
@@ -32,6 +33,13 @@ body { background: var(--bg); color: var(--ink); font: 16px/1.6 var(--body); }
 .msg { max-width: 88%; white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg.user { align-self: flex-end; background: var(--accent); color: var(--accent-ink); padding: 10px 16px; border-radius: 18px 18px 4px 18px; }
 .msg.assistant { align-self: flex-start; padding: 2px 0; border-left: 3px solid var(--ink); padding-left: 14px; }
+.msg.assistant { white-space: normal; }
+.msg.assistant > :first-child { margin-top: 0; }
+.msg.assistant > :last-child { margin-bottom: 0; }
+.msg.assistant pre { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px; overflow-x: auto; }
+.msg.assistant code { font: .875em ui-monospace, Consolas, monospace; }
+.msg.assistant :not(pre) > code { background: var(--line); padding: 1px 5px; border-radius: 4px; }
+.msg.note { align-self: flex-start; color: var(--muted); font-size: .875rem; }
 .msg.assistant.error { border-color: var(--danger); color: var(--danger); }
 .msg.assistant.pending::after { content: ""; display: inline-block; width: 8px; height: 1em; background: var(--ink); margin-left: 2px; vertical-align: text-bottom; animation: blink 1s steps(2) infinite; }
 @keyframes blink { 50% { opacity: 0; } }

@@ -3,6 +3,7 @@ const empty = document.getElementById("empty");
 const form = document.getElementById("composer");
 const input = document.getElementById("input");
 const sendBtn = document.getElementById("send");
+const clearBtn = document.getElementById("clear");
 let history = [];
 let busy = false;
 
@@ -16,15 +17,22 @@ function addMessage(role, text = "") {
   return el;
 }
 
+// Render Markdown safely; fall back to plain text if the CDN scripts didn't load.
+function render(el, text) {
+  if (window.marked && window.DOMPurify) el.innerHTML = DOMPurify.sanitize(marked.parse(text));
+  else el.textContent = text;
+}
+
 async function send(text) {
   if (busy || !text.trim()) return;
   busy = true;
-  sendBtn.disabled = true;
+  sendBtn.disabled = clearBtn.disabled = true;
   history.push({ role: "user", content: text });
   addMessage("user", text);
   const bubble = addMessage("assistant");
   bubble.classList.add("pending");
   let reply = "";
+  let truncated = false;
 
   try {
     const res = await fetch("/api/chat", {
@@ -48,12 +56,14 @@ async function send(text) {
         if (payload === "[DONE]") continue;
         const data = JSON.parse(payload);
         if (data.error) throw new Error(data.error);
+        if (data.truncated) { truncated = true; continue; }
         reply += data.text;
-        bubble.textContent = reply;
+        render(bubble, reply);
         log.scrollTop = log.scrollHeight;
       }
     }
     history.push({ role: "assistant", content: reply });
+    if (truncated) addMessage("note", "Reply cut off at the length limit. Ask it to continue.");
   } catch (err) {
     bubble.classList.add("error");
     bubble.textContent = err.message + " Your message was not saved. Send it again.";
@@ -61,7 +71,7 @@ async function send(text) {
   } finally {
     bubble.classList.remove("pending");
     busy = false;
-    sendBtn.disabled = false;
+    sendBtn.disabled = clearBtn.disabled = false;
     input.focus();
   }
 }
@@ -86,7 +96,7 @@ document.querySelectorAll(".suggestions button").forEach((b) =>
   b.addEventListener("click", () => send(b.textContent))
 );
 
-document.getElementById("clear").addEventListener("click", () => {
+clearBtn.addEventListener("click", () => {
   history = [];
   log.querySelectorAll(".msg").forEach((m) => m.remove());
   empty.hidden = false;
